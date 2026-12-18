@@ -47,12 +47,39 @@ $('form').onsubmit=e=>{e.preventDefault();run(async()=>{if(photoPending)throw Er
 async function merge(rows){let added=0,skipped=0;for(const r of rows){try{await operation('readwrite',s=>s.add(r));added++;}catch(e){if(e.name==='ConstraintError')skipped++;else throw Error(`${added} gespeichert, ${skipped} übersprungen; Import unterbrochen: ${e.message}`);}}await render();status(`${added} hinzugefügt, ${skipped} bereits vorhanden.`);}
 $('backup').onclick=()=>run(async()=>download(exportFile((await operation('readonly',s=>s.getAll())).map(normalize),true)));
 $('import').onclick=()=>$('file').click();
-async function importText(text){if(typeof text!=='string'||text.length>7500000)throw Error('Import zu groß.');text=text.trim();if(!text.startsWith('{')){const clean=text.replace(/\s/g,'');text=new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(atob(clean),c=>c.charCodeAt(0)));}if(new TextEncoder().encode(text).length>5*1024*1024)throw Error('JSON zu groß (max. 5 MB).');const d=JSON.parse(text);if(!d||d.format!=='kochbuch'||d.version!==1)throw Error('Unbekanntes Dateiformat oder Version.');const raw=d.type==='recipe'?[d.recipe]:d.type==='backup'?d.recipes:null;if(!Array.isArray(raw)||raw.length>1000)throw Error('Ungültige Rezeptliste.');const rows=raw.map(normalize);if(confirm(`${rows.length} Rezept(e) importieren?\n${rows.slice(0,5).map(r=>r.title).join('\n')}\nVorhandene IDs werden nicht überschrieben.`))await merge(rows);}
+async function importText(text){if(typeof text!=='string'||text.length>7500000)throw Error('Import zu groß.');text=text.trim();if(text.startsWith(IMPORT_PREFIX))text=text.slice(IMPORT_PREFIX.length).trim();if(!text.startsWith('{')){const clean=text.replace(/\s/g,'');text=new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(atob(clean),c=>c.charCodeAt(0)));}if(new TextEncoder().encode(text).length>5*1024*1024)throw Error('JSON zu groß (max. 5 MB).');const d=JSON.parse(text);if(!d||d.format!=='kochbuch'||d.version!==1)throw Error('Unbekanntes Dateiformat oder Version.');const raw=d.type==='recipe'?[d.recipe]:d.type==='backup'?d.recipes:null;if(!Array.isArray(raw)||raw.length>1000)throw Error('Ungültige Rezeptliste.');const rows=raw.map(normalize);if(confirm(`${rows.length} Rezept(e) importieren?\n${rows.slice(0,5).map(r=>r.title).join('\n')}\nVorhandene IDs werden nicht überschrieben.`))await merge(rows);}
 $('file').onchange=()=>{const f=$('file').files[0];$('file').value='';if(f)run(async()=>{if(f.size>5*1024*1024)throw Error('Datei zu groß (max. 5 MB).');await importText(await f.text());});};
 function showHash(){const h=location.hash;$('hashInfo').textContent=h==='#import=test123'?'URL-Test erfolgreich: test123':h.startsWith('#import=')?'Import-Fragment empfangen: '+(h.length-8)+' Zeichen':h?'Anderes URL-Fragment empfangen.':'Kein URL-Fragment.';$('urlImport').disabled=!ready||!h.startsWith('#import=')||h==='#import=test123';}
 window.addEventListener('hashchange',showHash);window.addEventListener('pageshow',showHash);
 $('urlImport').onclick=()=>run(async()=>{const payload=decodeURIComponent(location.hash.slice(8));history.replaceState(null,'',location.pathname+location.search);showHash();await importText(payload);});
+const IMPORT_PREFIX='KOCHBUCH_IMPORT_V1:';
+let autoChecking=false,lastAutoPayload=null,lastAutoAttempt=0;
+function autoInfo(message){$('autoInfo').textContent=message;}
+async function autoImport(){
+ if(!ready||busy||autoChecking||document.visibilityState!=='visible'||!$('autoEnabled').checked)return;
+ if(Date.now()-lastAutoAttempt<1500)return;
+ lastAutoAttempt=Date.now();autoChecking=true;
+ try{
+  if(!navigator.clipboard?.readText){autoInfo('Automatisches Lesen nicht verfügbar. Bitte manuell importieren.');return;}
+  const text=await navigator.clipboard.readText();
+  if(!text.startsWith(IMPORT_PREFIX)){autoInfo('Keine markierte Rezeptübergabe erkannt.');return;}
+  if(text.length>7500000){autoInfo('Rezeptübergabe zu groß. Bitte Dateiimport verwenden.');return;}
+  if(busy||document.visibilityState!=='visible'||!$('autoEnabled').checked)return;
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));
+  const key=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+  if(key===lastAutoPayload||localStorage.getItem('kochbuch-last-auto')===key){autoInfo('Diese Übergabe wurde bereits angeboten. Manueller Import bleibt möglich.');return;}
+  if(busy||document.visibilityState!=='visible'||!$('autoEnabled').checked)return;
+  lastAutoPayload=key;localStorage.setItem('kochbuch-last-auto',key);
+  autoInfo('Rezeptübergabe erkannt.');await run(()=>importText(text));
+ }catch(e){autoInfo('Automatischer Zugriff nicht möglich. Bitte Zwischenablage importieren.');}
+ finally{autoChecking=false;}
+}
+$('autoEnabled').checked=localStorage.getItem('kochbuch-auto')==='1';
+$('autoEnabled').onchange=()=>{localStorage.setItem('kochbuch-auto',$('autoEnabled').checked?'1':'0');autoInfo($('autoEnabled').checked?'Automatik aktiviert. Beim nächsten Öffnen wird geprüft.':'Automatik deaktiviert.');};
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')autoImport();});
+window.addEventListener('pageshow',autoImport);
+window.addEventListener('focus',autoImport);
 $('clipImport').onclick=()=>run(async()=>{if(!navigator.clipboard?.readText)throw Error('Bitte Text manuell einfügen.');await importText(await navigator.clipboard.readText());});
 $('pasteImport').onclick=()=>run(async()=>{await importText($('paste').value);$('paste').value='';});
 $('samples').onclick=()=>run(async()=>{const samples=[['Spaghetti Carbonara','Hauptgericht',25,['200 g Spaghetti','2 Eier','100 g Guanciale','50 g Pecorino','Pfeffer'],['Pasta kochen.','Guanciale braten.','Eier und Käse mischen, abseits der Hitze mit Pasta vermengen.']],['Bananen-Pancakes','Frühstück',15,['1 Banane','2 Eier','60 g Haferflocken'],['Alles pürieren.','Kleine Pancakes in einer Pfanne ausbacken.']],['Tomaten-Mozzarella-Salat','Vorspeise',10,['3 Tomaten','125 g Mozzarella','Basilikum','Olivenöl'],['Tomaten und Mozzarella schneiden.','Mit Basilikum und Öl anrichten.']]];await merge(samples.map(([title,category,durationMinutes,ingredients,steps],i)=>normalize({id:['d1a00000-0000-4000-8000-000000000001','d1a00000-0000-4000-8000-000000000002','d1a00000-0000-4000-8000-000000000003'][i],title,category,durationMinutes,ingredients,steps,servings:2})));});
-(async()=>{try{await render();ready=true;for(const id of ['add','samples','backup','import','clipImport','pasteImport'])$(id).disabled=false;showHash();status('Lokale Datenbank bereit.');}catch(e){error(e);}if('serviceWorker' in navigator){try{await navigator.serviceWorker.register('./sw.js');await navigator.serviceWorker.ready;$('offline').textContent='Offline-Cache bereit. Bei Updates App erneut öffnen.';}catch(e){$('offline').textContent='Offline-Cache nicht verfügbar: '+e.message;}}})();
+(async()=>{try{await render();ready=true;for(const id of ['add','samples','backup','import','clipImport','pasteImport'])$(id).disabled=false;showHash();status('Lokale Datenbank bereit.');autoImport();}catch(e){error(e);}if('serviceWorker' in navigator){try{await navigator.serviceWorker.register('./sw.js');await navigator.serviceWorker.ready;$('offline').textContent='Offline-Cache bereit. Bei Updates App erneut öffnen.';}catch(e){$('offline').textContent='Offline-Cache nicht verfügbar: '+e.message;}}})();
