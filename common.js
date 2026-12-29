@@ -26,7 +26,7 @@ function normalize(r){
  const str=(k,max)=>{const v=r[k]??'';if(typeof v!=='string'||v.length>max)throw Error('Ungültiges Feld: '+k);return v;};
  const num=(k,min,max)=>{const v=r[k]??null;if(v!==null&&(!Number.isInteger(v)||v<min||v>max))throw Error('Ungültiges Feld: '+k);return v;};
  const arr=k=>{const v=r[k]??[];if(!Array.isArray(v)||v.length>1000||v.some(x=>typeof x!=='string')||v.join('\n').length>20000)throw Error('Ungültiges Feld: '+k);return v;};
- return {id:r.id,title:r.title.trim(),description:str('description',4000),category:str('category',100),servings:num('servings',1,1000),durationMinutes:num('durationMinutes',0,100000),ingredients:arr('ingredients'),items:items(r),tags:tags(r),steps:arr('steps'),createdAt:str('createdAt',100),updatedAt:str('updatedAt',100),image:validImage(r.image)};
+ return {id:r.id,title:r.title.trim(),author:str('author',60).trim(),description:str('description',4000),category:str('category',100),servings:num('servings',1,1000),durationMinutes:num('durationMinutes',0,100000),ingredients:arr('ingredients'),items:items(r),tags:tags(r),steps:arr('steps'),createdAt:str('createdAt',100),updatedAt:str('updatedAt',100),image:validImage(r.image)};
 }
 function validImage(v){if(v==null||v==='')return '';if(typeof v!=='string'||v.length>1400000||!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(v))throw Error('Ungültiges oder zu großes Bild.');return v;}
 
@@ -39,3 +39,6 @@ function label(x){return [x.amount===null?'':new Intl.NumberFormat('de-DE',{maxi
 function shopping(entries){const m=new Map(),unknown=[];for(const [r,n] of entries)for(const x of r.items){if(x.amount===null||!r.servings){unknown.push(label(x)+' – '+r.title+' (Menge prüfen)');continue;}let u=x.unit.toLowerCase(),a=x.amount*n/r.servings;if(u==='kg'){u='g';a*=1000;}if(u==='l'){u='ml';a*=1000;}const k=JSON.stringify([x.name.toLowerCase(),u]);if(m.has(k))m.get(k).amount+=a;else m.set(k,{name:x.name,unit:u,amount:a});}return [...m.values()].map(label).concat(unknown);}
 
 const ingredientDisplay=label;
+
+function setTheme(mode){document.documentElement.dataset.theme=mode;const meta=document.querySelector('meta[name=theme-color]');if(meta)meta.content=mode==='dark'?'#161619':'#f2f2f7';try{localStorage.setItem('kochbuch-theme',mode);}catch{}}
+setTheme(localStorage.getItem('kochbuch-theme')==='dark'?'dark':'light');
