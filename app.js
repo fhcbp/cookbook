@@ -10,7 +10,10 @@ function suggest(){const box=$('suggestions');box.replaceChildren();$('homeEmpty
 for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>{if(b.dataset.view==='recipes'){favOnly=false;filters.clear();}showView(b.dataset.view);};
 $('nameForm').onsubmit=e=>{e.preventDefault();const name=$('username').value.trim();if(!name){$('nameError').textContent='Bitte gib einen Namen ein.';return;}try{localStorage.setItem('kochbuch-username',name);username=name;$('welcome').close();showView('home');}catch(e){$('nameError').textContent='Name konnte nicht gespeichert werden.';}};
 $('welcome').addEventListener('cancel',e=>e.preventDefault());
-showView('home');if(!username)$('welcome').showModal();
+const requestedView=new URLSearchParams(location.search).get('view');
+showView(username&&['recipes','add'].includes(requestedView)?requestedView:'home');
+if(requestedView)history.replaceState(null,'',location.pathname);
+if(!username)$('welcome').showModal();
 let photo='';let photoPending=false;let photoToken=0;
 function setPhoto(v){photo=v;$('photoPreview').hidden=!v;$('removePhoto').hidden=!v;if(v)$('photoPreview').src=v;else $('photoPreview').removeAttribute('src');}
 $('removePhoto').onclick=()=>{photoToken++;photoPending=false;$('photo').value='';setPhoto('');};
